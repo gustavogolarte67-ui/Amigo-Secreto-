@@ -199,16 +199,30 @@ try{const s=JSON.parse(localStorage.getItem('amigo-secreto-v1'));if(s&&s.ps)st=O
 const save=()=>{try{localStorage.setItem('amigo-secreto-v1',JSON.stringify(st))}catch(e){}};
 
 /* ---------- sons (gerados na hora, sem arquivo) ---------- */
-let ac=null;
-const ctx=()=>{if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return null}}if(ac.state==='suspended')ac.resume();return ac};
-function tone(f,t0,dur,vol,type){const a=ctx();if(!a)return;const o=a.createOscillator(),g=a.createGain();o.type=type||'sine';o.frequency.value=f;
-  g.gain.setValueAtTime(0,a.currentTime+t0);g.gain.linearRampToValueAtTime(vol,a.currentTime+t0+.01);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+t0+dur);
-  o.connect(g).connect(a.destination);o.start(a.currentTime+t0);o.stop(a.currentTime+t0+dur+.05)}
+let ac=null,sil=null,primed=false;
+const ctx=()=>{if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return null}}if(ac.state!=='running')ac.resume().catch(()=>{});return ac};
+function silentWav(){const sr=8000,n=1600,b=new ArrayBuffer(44+n),v=new DataView(b),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);
+  for(let i=0;i<n;i++)v.setUint8(44+i,128);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+/* libera o som no 1º toque (iPhone/Android) e faz tocar mesmo no modo silencioso */
+function unlock(){
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  const a=ctx();if(!a)return;
+  if(!primed){try{const s=a.createBufferSource();s.buffer=a.createBuffer(1,1,22050);s.connect(a.destination);s.start(0);primed=true}catch(e){}}
+  try{if(!sil){sil=new Audio(silentWav());sil.loop=true;sil.setAttribute('playsinline','')}if(sil.paused&&!document.hidden)sil.play().catch(()=>{})}catch(e){}
+}
+['pointerdown','touchstart','touchend','mousedown','keydown'].forEach(t=>document.addEventListener(t,unlock,{capture:true,passive:true}));
+document.addEventListener('visibilitychange',()=>{if(!sil)return;if(document.hidden)sil.pause();else sil.play().catch(()=>{})});
+let out=null;
+const dst=a=>{if(!out){out=a.createGain();out.gain.value=2.6;const c=a.createDynamicsCompressor();out.connect(c).connect(a.destination)}return out};
+function tone(f,t0,dur,vol,type){const a=ctx();if(!a)return;const T=a.currentTime+.03+t0,o=a.createOscillator(),g=a.createGain();o.type=type||'sine';o.frequency.value=f;
+  g.gain.setValueAtTime(0,T);g.gain.linearRampToValueAtTime(vol,T+.01);g.gain.exponentialRampToValueAtTime(.0001,T+dur);
+  o.connect(g).connect(dst(a));o.start(T);o.stop(T+dur+.05)}
 function bell(f,t0,vol){tone(f,t0,.9,vol,'sine');tone(f*2.76,t0,.35,vol*.35,'sine');tone(f*5.4,t0,.15,vol*.15,'sine')}
 function jingle(t0,vol){const a=ctx();if(!a)return;for(let k=0;k<3;k++){const len=.09,b=a.createBuffer(1,a.sampleRate*len,a.sampleRate),d=b.getChannelData(0);
   for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);
   const s=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();s.buffer=b;f.type='bandpass';f.frequency.value=6500+Math.random()*2500;f.Q.value=3;g.gain.value=vol;
-  s.connect(f).connect(g).connect(a.destination);s.start(a.currentTime+t0+k*.07)}}
+  s.connect(f).connect(g).connect(dst(a));s.start(a.currentTime+.03+t0+k*.07)}}
 const PENTA=[1568,1760,2093,2349,2637,3136];
 function twinkle(){const a=ctx();if(!a)return;for(let i=0;i<3;i++)tone(PENTA[Math.floor(Math.random()*PENTA.length)],i*.07,.5,.05,'triangle')}
 const SFX={
